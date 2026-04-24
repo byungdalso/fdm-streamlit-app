@@ -132,6 +132,8 @@ def run_app():
         st.session_state.kappa_text = "1.0"
     if "total_time_text" not in st.session_state:
         st.session_state.total_time_text = "0.1"
+    if "simulation_result" not in st.session_state:
+        st.session_state.simulation_result = None
 
     with st.sidebar:
         st.header("Controls")
@@ -196,39 +198,87 @@ with spatial operator `A u + b ~= kappa (u_xx + u_yy)`, so each step solves
 """
     )
 
-    if not st.button("Run / Update", type="primary", use_container_width=True):
-        return
+    run_clicked = st.button("Run / Update", type="primary", use_container_width=True)
 
-    with st.spinner("Running implicit transient solve..."):
-        try:
-            u_final, _, step_matrix, _, _, _, solver_meta, timing, history = run_implicit_transient(
-                nx=nx,
-                ny=ny,
-                total_time=total_time,
-                dt=dt_value,
+    if run_clicked:
+        with st.spinner("Running implicit transient solve..."):
+            try:
+                u_final, _, step_matrix, _, _, _, solver_meta, timing, history = run_implicit_transient(
+                    nx=nx,
+                    ny=ny,
+                    total_time=total_time,
+                    dt=dt_value,
+                    boundary_conditions=boundary_conditions,
+                    kappa_value=kappa_value,
+                    solver=solver,
+                    maxiter=maxiter,
+                    rtol=rtol_value,
+                    restart=restart,
+                    snapshot_every=snapshot_every,
+                )
+            except Exception as exc:
+                st.error(str(exc))
+                return
+
+        visualize_start = perf_counter()
+        cell_history = history["fields"]
+        node_history = [
+            interpolate_cell_to_mother_nodes(
+                field,
                 boundary_conditions=boundary_conditions,
                 kappa_value=kappa_value,
-                solver=solver,
-                maxiter=maxiter,
-                rtol=rtol_value,
-                restart=restart,
-                snapshot_every=snapshot_every,
             )
-        except Exception as exc:
-            st.error(str(exc))
-            return
+            for field in cell_history
+        ]
+        visualize_time = perf_counter() - visualize_start
 
-    visualize_start = perf_counter()
-    cell_history = history["fields"]
-    node_history = [
-        interpolate_cell_to_mother_nodes(
-            field,
-            boundary_conditions=boundary_conditions,
-            kappa_value=kappa_value,
-        )
-        for field in cell_history
-    ]
-    visualize_time = perf_counter() - visualize_start
+        st.session_state.simulation_result = {
+            "u_final": u_final,
+            "step_matrix": step_matrix,
+            "solver_meta": solver_meta,
+            "timing": timing,
+            "history": history,
+            "cell_history": cell_history,
+            "node_history": node_history,
+            "visualize_time": visualize_time,
+            "nx": nx,
+            "ny": ny,
+            "view_mode": view_mode,
+            "tick_count": tick_count,
+            "show_grid": show_grid,
+            "show_values": show_values,
+            "kappa_value": kappa_value,
+            "boundary_conditions": boundary_conditions,
+            "solver": solver,
+            "maxiter": maxiter,
+            "rtol": rtol_value,
+            "restart": restart,
+            "dt_value": dt_value,
+            "total_time": total_time,
+            "snapshot_every": snapshot_every,
+        }
+
+    result = st.session_state.simulation_result
+    if result is None:
+        st.info("Set parameters and click `Run / Update` to compute snapshots.")
+        return
+
+    cell_history = result["cell_history"]
+    node_history = result["node_history"]
+    history = result["history"]
+    step_matrix = result["step_matrix"]
+    solver_meta = result["solver_meta"]
+    timing = result["timing"]
+    visualize_time = result["visualize_time"]
+    kappa_value = result["kappa_value"]
+    nx = result["nx"]
+    ny = result["ny"]
+    if not run_clicked:
+        # Use current display controls without recomputing.
+        result["view_mode"] = view_mode
+        result["tick_count"] = tick_count
+        result["show_grid"] = show_grid
+        result["show_values"] = show_values
 
     st.success("Run finished.")
     st.markdown(
