@@ -201,6 +201,22 @@ with spatial operator `A u + b ~= kappa (u_xx + u_yy)`, so each step solves
     run_clicked = st.button("Run / Update", type="primary", use_container_width=True)
 
     if run_clicked:
+        progress_text = st.empty()
+        progress_bar = st.progress(0)
+
+        def streamlit_progress(step_number: int, nsteps: int, current_time: float):
+            if nsteps <= 0:
+                progress_text.info("Preparing transient solve...")
+                progress_bar.progress(0)
+            else:
+                fraction = min(max(step_number / max(nsteps, 1), 0.0), 1.0)
+                progress_text.info(
+                    f"Running implicit solve: step {step_number}/{nsteps}, "
+                    f"t = {current_time:.6e}"
+                )
+                progress_bar.progress(fraction)
+            return False
+
         with st.spinner("Running implicit transient solve..."):
             try:
                 u_final, _, step_matrix, _, _, _, solver_meta, timing, history = run_implicit_transient(
@@ -215,10 +231,16 @@ with spatial operator `A u + b ~= kappa (u_xx + u_yy)`, so each step solves
                     rtol=rtol_value,
                     restart=restart,
                     snapshot_every=snapshot_every,
+                    progress_callback=streamlit_progress,
                 )
             except Exception as exc:
                 st.error(str(exc))
                 return
+        progress_bar.progress(1.0)
+        progress_text.success(
+            f"Run finished. Final step {solver_meta['nsteps']}/{solver_meta['nsteps']}, "
+            f"t = {solver_meta['final_time']:.6e}"
+        )
 
         visualize_start = perf_counter()
         cell_history = history["fields"]
